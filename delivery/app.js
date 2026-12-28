@@ -5,10 +5,8 @@ import { raiz, parts, explotables, M, FAM, herramienta } from './base.js';
 import { chasis, giros } from './chasis.js';
 import { motor, caja, mover, MARCHAS, cardan, motorG, cajaG } from './motor.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { U, realzar, copiarFx, pisoFx, texturasPiso, reflejar, crearFinal } from './efectos.js';
+import { crearFlota } from './flota.js';
 import { auto, crearAuto, ubicarAuto } from './auto.js';
 import { cabina, volcar, puertas, volante } from './cabina.js';
 import { plancha, moverPlancha, girarTambor, enPlancha, palancas, tramoCable } from './plancha.js';
@@ -16,7 +14,7 @@ import { plancha, moverPlancha, girarTambor, enPlancha, palancas, tramoCable } f
 const $ = id => document.getElementById(id), quieto = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const paso = t => new Promise(r => { $('cargaTxt').textContent = t; setTimeout(r, 30); });
 const E = { desp: 0, trans: 0, corte: 0, cab: 0, pue: 0, dz: 0, inc: 0, dir: 0, rpm: 0, marcha: 'N' }, V = { ...E }; // pedido y valor actual
-let rend, esc, cam, orb, sol, sel = null, aislado = null, sucio = true, andar = false, vuelo = null, materialesSucios = true, manejar = false, mano = false, luces = false, noche = false, comp = null, ao = null, quieta = 0, fina = false;
+let rend, esc, cam, orb, sol, sel = null, aislado = null, sucio = true, andar = false, vuelo = null, materialesSucios = true, manejar = false, mano = false, luces = false, noche = false, fx = null, nivel = 2, ritmo = 16, muestras = 0, resto = 0, quieta = 0, fina = false, fondo = null, pisoM = null, texPiso = null;
 let vit = null; // vitrina: camión sobre la plataforma giratoria (index.html?vitrina)
 const conVitrina = new URLSearchParams(location.search).has('vitrina'), rayas = [];
 const plano = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1.6), ocultos = new Set();
@@ -26,13 +24,14 @@ iniciar().catch(e => { console.error(e); $('cargaTxt').textContent = 'No se pudo
 async function iniciar() {
   const cv = $('lienzo'); rend = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   const chico = matchMedia('(max-width:820px)').matches; rend.setPixelRatio(Math.min(devicePixelRatio, chico ? 1.6 : 2));
-  rend.shadowMap.enabled = true; rend.shadowMap.autoUpdate = false; rend.shadowMap.type = THREE.PCFSoftShadowMap; rend.toneMapping = THREE.NeutralToneMapping; rend.toneMappingExposure = 1.05;
-  esc = new THREE.Scene(); esc.background = new THREE.Color('#1c2733');
+  rend.shadowMap.enabled = true; rend.shadowMap.autoUpdate = false; rend.shadowMap.type = THREE.PCFShadowMap; rend.toneMapping = THREE.ACESFilmicToneMapping; rend.toneMappingExposure = 1;
+  esc = new THREE.Scene(); esc.background = fondo = new THREE.Color('#1c2733'); esc.fog = new THREE.FogExp2('#6d6f6c', 0);
   await paso('Trayendo la luz del galpón'); await ambiente();
   cam = new THREE.PerspectiveCamera(42, 1, .02, 90); orb = new OrbitControls(cam, cv); orb.enableDamping = true; orb.dampingFactor = .08; orb.minDistance = .06; orb.maxDistance = 24; orb.zoomToCursor = true; orb.addEventListener('change', () => sucio = true); orb.addEventListener('start', () => vuelo = null);
-  sol = new THREE.DirectionalLight('#fff1dd', 2.0); sol.position.set(3, 11, -6); sol.target.position.set(-3, 0, 0); sol.castShadow = true; sol.shadow.mapSize.set(chico ? 1024 : 2048, chico ? 1024 : 2048); Object.assign(sol.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 26 }); sol.shadow.bias = -.0004; sol.shadow.normalBias = .02; esc.add(sol, sol.target);
+  sol = new THREE.DirectionalLight('#fff1dd', 2.0); sol.position.set(3, 11, -6); sol.target.position.set(-3, 0, 0); sol.castShadow = true; sol.shadow.mapSize.set(chico ? 1024 : 2048, chico ? 1024 : 2048); Object.assign(sol.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 26 }); sol.shadow.bias = -.0004; sol.shadow.normalBias = .02; sol.shadow.radius = 3.5; esc.add(sol, sol.target);
   const l2 = new THREE.DirectionalLight('#dce8f2', .35); l2.position.set(4, 5, 9); esc.add(l2); const bajo = new THREE.DirectionalLight('#e4ebf2', 1.0); bajo.position.set(-1, -8, 2); esc.add(bajo);
   taller();
+  for (const k in M) if (!['vidrio', 'faro', 'cromo'].includes(k)) realzar(M[k], { pintura: ['pintura', 'azul', 'rojo'].includes(k), sss: { luzR: .45, luzA: .45, luzB: .2, filtro: .16, papel: .16, tela: .05, telaClara: .06 }[k] || 0 });
   for (const k in M) if (!M[k].transparent) { M[k].side = THREE.DoubleSide; M[k].shadowSide = THREE.FrontSide; }
   await document.fonts.load('italic 700 40px Barlow').catch(() => {});
   await paso('Armando chasis, ejes y ruedas'); chasis();
@@ -42,9 +41,9 @@ async function iniciar() {
   await paso('Colocando tornillos'); parts.forEach((p, i) => { p.id = i; }); for (const p of parts) p.cerrar(); esc.add(raiz);
   mover(0, 0, 'N'); moverPlancha(0, 0); armarLuces(); calidad(chico);
   const nt = parts.reduce((a, p) => a + p.tornillos.length, 0); $('nPiezas').textContent = parts.length.toLocaleString('es-AR'); $('nTorn').textContent = nt.toLocaleString('es-AR');
-  lista(); controles(); toque(cv); caminar(cv); medir(); addEventListener('resize', medir); ir('ext', true); if (conVitrina) { panel(false); $('bVitrina').hidden = false; $('bVitrina').onclick = () => cortina(entrarVitrina); $('bElegir').onclick = elegirCamion; entrarVitrina(); }
+  lista(); controles(); toque(cv); arrastreVitrina(cv); caminar(cv); medir(); addEventListener('resize', medir); ir('ext', true); if (conVitrina) { panel(false); $('bVitrina').hidden = false; $('bVitrina').onclick = () => cortina(entrarVitrina); $('bElegir').onclick = elegirCamion; $('cargaTxt').textContent = 'Acomodando los vehículos en las plataformas'; await new Promise(r => setTimeout(r, 30)); entrarVitrina(); }
   await paso('Listo'); $('carga').classList.add('fuera'); setTimeout(() => $('carga').remove(), 500);
-  window.__camion = { cam, orb, E, V, parts, rend, ir, elegir, esc, raiz, auto, get vit() { return vit; } }; let t0 = performance.now(); rend.setAnimationLoop(t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; cuadro(dt); });
+  window.__camion = { cam, orb, E, V, parts, rend, ir, elegir, esc, raiz, auto, get vit() { return vit; }, get fx() { return fx; }, get nivel() { return nivel; }, get ritmo() { return ritmo; }, get flota() { return flota; }, U, irA, cuadro, encuadrarV: ubicarVitrina }; let t0 = performance.now(); rend.setAnimationLoop(t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (vit) { resto += dt; if (resto < 1 / 64) return; cuadro(resto); resto = 0; } else cuadro(dt); });
 }
 // fotografía real de un galpón (Poly Haven, dominio público) como luz, reflejos y fondo
 async function ambiente() {
@@ -52,67 +51,97 @@ async function ambiente() {
   try {
     const uri = (await import('https://cdn.jsdelivr.net/npm/@pmndrs/assets@1.7.0/hdri/warehouse.exr.js')).default, bin = atob(uri.slice(uri.indexOf(',') + 1)), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
     const d = new EXRLoader().parse(b.buffer), t = new THREE.DataTexture(d.data, d.width, d.height, d.format, d.type); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
-    esc.environment = pm.fromEquirectangular(t).texture; esc.background = esc.environment; esc.backgroundBlurriness = .28;
+    esc.environment = pm.fromEquirectangular(t).texture; fondo = esc.background = esc.environment; esc.backgroundBlurriness = .28;
   } catch (e) { console.warn('Ambiente simple', e); esc.environment = pm.fromScene(new RoomEnvironment(), .03).texture; }
   luzAmbiente();
 }
-function luzAmbiente() { esc.environmentIntensity = noche ? .2 : .95; esc.backgroundIntensity = vit ? .2 : noche ? .05 : .62; if (vit) esc.environmentIntensity = .75; if (sol) sol.intensity = noche ? .3 : 2.0; esc.traverse(o => { if (o.isDirectionalLight && o !== sol) o.intensity = (o.userData.i ??= o.intensity) * (noche ? .08 : 1); }); sucio = true; }
-function calidad(chico) { if (chico) return; try { const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }); comp = new EffectComposer(rend, rt); comp.addPass(new RenderPass(esc, cam)); ao = new GTAOPass(esc, cam, 1, 1); ao.blendIntensity = .9; ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 16 }); comp.addPass(ao); comp.addPass(new OutputPass());
-  // los vidrios y brillos no oscurecen lo que tienen detrás
-  const vis = new Map(); ao.overrideVisibility = () => esc.traverse(o => { vis.set(o, o.visible); if (o.isSprite || o.material?.transparent) o.visible = false; }); ao.restoreVisibility = () => { vis.forEach((v, o) => o.visible = v); vis.clear(); }; } catch (e) { console.warn(e); comp = null; } }
+function luzAmbiente() { esc.environmentIntensity = noche ? .2 : .95; esc.backgroundIntensity = vit ? 1 : noche ? .05 : .62; if (vit) esc.environmentIntensity = .5; if (sol) sol.intensity = vit ? 2.3 : noche ? .3 : 2.0; esc.traverse(o => { if (o.isDirectionalLight && o !== sol) o.intensity = (o.userData.i ??= o.intensity) * (vit ? .3 : noche ? .08 : 1); }); sucio = true; }
+function calidad(chico) { if (chico) return; try { fx = crearFinal(rend, esc, cam); fx.nie.uniforms.uD.value = .004; fx.nie.uniforms.uCol.value.set('#c9cdd0'); fx.bri.strength = .16; } catch (e) { console.warn(e); fx = null; } }
+let pisoG = null;
 function taller() {
   // piso de hormigón: se ve solo desde arriba, así se puede mirar el camión desde abajo
   const n = 1024, lz = f => { const c = document.createElement('canvas'); c.width = c.height = n; f(c.getContext('2d')); return new THREE.CanvasTexture(c); }, az = (a, b) => a + Math.random() * (b - a);
   const nube = (x, k, r0, r1, al) => { for (let i = 0; i < k; i++) { const r = az(r0, r1), X = az(0, n), Y = az(0, n), v = Math.random() > .5 ? 255 : 0; for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) { if (X + dx + r < 0 || X + dx - r > n || Y + dy + r < 0 || Y + dy - r > n) continue; const g = x.createRadialGradient(X + dx, Y + dy, 0, X + dx, Y + dy, r); g.addColorStop(0, `rgba(${v},${v},${v},${al})`); g.addColorStop(1, `rgba(${v},${v},${v},0)`); x.fillStyle = g; x.fillRect(X + dx - r, Y + dy - r, r * 2, r * 2); } } };
-  const t = lz(x => { x.fillStyle = '#63676a'; x.fillRect(0, 0, n, n); nube(x, 50, 90, 300, .035); nube(x, 900, 2, 14, .06); x.strokeStyle = 'rgba(20,22,24,.55)'; x.lineWidth = 3; x.strokeRect(0, 0, n, n); }), ru = lz(x => { x.fillStyle = '#a0a0a0'; x.fillRect(0, 0, n, n); nube(x, 40, 90, 300, .06); nube(x, 500, 2, 10, .08); });
+  const t = lz(x => { x.fillStyle = '#63676a'; x.fillRect(0, 0, n, n); nube(x, 50, 90, 300, .035); nube(x, 900, 2, 14, .06); x.strokeStyle = 'rgba(20,22,24,.55)'; x.lineWidth = 3; x.strokeRect(0, 0, n, n); }), [nm, ru] = texPiso = texturasPiso();
   t.colorSpace = THREE.SRGBColorSpace; for (const q of [t, ru]) { q.wrapS = q.wrapT = THREE.RepeatWrapping; q.repeat.set(20, 20); q.anisotropy = 16; }
   const al = lz(x => { const g = x.createRadialGradient(n / 2, n / 2, n * .2, n / 2, n / 2, n * .5); g.addColorStop(0, '#fff'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, n, n); });
-  const p = new THREE.Mesh(new THREE.CircleGeometry(48, 80), new THREE.MeshStandardMaterial({ map: t, roughnessMap: ru, roughness: 1, metalness: 0, envMapIntensity: .6, alphaMap: al, transparent: true })); p.rotation.x = -Math.PI / 2; p.position.x = -3; p.receiveShadow = true; p.renderOrder = -5; esc.add(p);
+  const p = pisoG = new THREE.Mesh(new THREE.CircleGeometry(48, 80), pisoM = pisoFx(new THREE.MeshStandardMaterial({ map: t, roughnessMap: ru, roughness: 1, normalMap: nm, normalScale: new THREE.Vector2(.35, .35), metalness: 0, envMapIntensity: .6, alphaMap: al, transparent: true }))); p.userData.piso = true; p.rotation.x = -Math.PI / 2; p.position.x = -3; p.receiveShadow = true; p.renderOrder = -5; esc.add(p);
   const ln = new THREE.MeshStandardMaterial({ color: '#d9c04a', roughness: .8 }); for (const z of [-2.1, 2.1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(12.5, .09), ln); m.rotation.x = -Math.PI / 2; m.position.set(-3.6, .004, z); m.receiveShadow = true; esc.add(m); rayas.push(m); }
 }
 
-// ---------- vitrina: plataforma, giro, frente y salida ----------
-const CX = -2.6, RP = 4.55, HP = .2, RAMPA = 1.7; let plataforma = null;
-function crearPlataforma() {
-  const g = plataforma = new THREE.Group(); g.position.set(CX, 0, 0); esc.add(g); const gira = g.userData.gira = new THREE.Group(); g.add(gira);
-  const osc = new THREE.MeshStandardMaterial({ color: '#2a3138', roughness: .5, metalness: .25 }), borde = new THREE.MeshStandardMaterial({ color: '#151a1f', roughness: .5, metalness: .6 }), led = new THREE.MeshStandardMaterial({ color: '#0d3f8a', emissive: '#2f8dff', emissiveIntensity: 2.6 }), chapa = new THREE.MeshStandardMaterial({ color: '#4a535b', roughness: .55, metalness: .6 });
-  const m = (geo, mat, y, pa = gira) => { const o = new THREE.Mesh(geo, mat); o.position.y = y; o.receiveShadow = true; pa.add(o); return o; };
-  m(new THREE.CylinderGeometry(RP, RP, HP, 128), [borde, osc, borde], HP / 2 - .001);
-  // marcas radiales: dejan ver que la plataforma gira
-  for (let i = 0; i < 36; i++) { const l = i % 3 ? .16 : .42, o = m(new THREE.BoxGeometry(l, .004, .025), chapa, HP), a = i * Math.PI / 18; o.position.x = Math.cos(a) * (RP - .16 - l / 2); o.position.z = -Math.sin(a) * (RP - .16 - l / 2); o.rotation.y = a; }
-  const aro = m(new THREE.TorusGeometry(RP, .022, 10, 160), led, HP - .03, g); aro.rotation.x = Math.PI / 2; const pie = m(new THREE.TorusGeometry(RP + .05, .014, 8, 160), led, .012, g); pie.rotation.x = Math.PI / 2;
-  const s = new THREE.Shape(); s.moveTo(RP - .35, 0); s.lineTo(RP - .35, HP - .003); s.lineTo(RP, HP - .003); s.lineTo(RP + RAMPA, .004); s.lineTo(RP + RAMPA, 0); s.closePath(); const r = m(new THREE.ExtrudeGeometry(s, { depth: 2.9, bevelEnabled: false }), borde, 0, g); r.position.z = -1.45;
-  for (const z of [-1.4, 1.4]) { const o = m(new THREE.BoxGeometry(Math.hypot(RAMPA, HP), .01, .03), led, HP / 2 + .004, g); o.position.x = RP + RAMPA / 2; o.position.z = z; o.rotation.z = -Math.atan2(HP, RAMPA); } for (let i = 1; i < 8; i++) { const o = m(new THREE.BoxGeometry(.03, .008, 2.6), chapa, HP * (1 - i / 8) + .003, g); o.position.x = RP + RAMPA * i / 8; }
+// ---------- vitrina: varias plataformas que se mueven arrastrando ----------
+const CX = -2.6, HP = .2, RAMPA = 1.7, PASO = 8.6; let salon = null, flota = null, simple = null, arr = null;
+function crearSalon() {
+  salon = new THREE.Group(); esc.add(salon); flota = crearFlota(); const [nm, ru] = texPiso;
+  const borde = realzar(new THREE.MeshStandardMaterial({ color: '#11161b', roughness: .4, metalness: .7, side: THREE.DoubleSide })), chapa = realzar(new THREE.MeshStandardMaterial({ color: '#4a535b', roughness: .5, metalness: .7 }));
+  flota.forEach((v, i) => {
+    const R = v.R, g = v.p = new THREE.Group(), gira = v.gira = new THREE.Group(); salon.add(g); g.add(gira); const led = v.led = new THREE.MeshStandardMaterial({ color: '#0d3f8a', emissive: '#2f86ff', emissiveIntensity: 3 });
+    const m = (geo, mat, y, pa = gira) => { const o = new THREE.Mesh(geo, mat); o.position.y = y; o.receiveShadow = true; pa.add(o); return o; };
+    const tapa = v.tapa ??= pisoFx(new THREE.MeshStandardMaterial({ color: '#12161b', roughness: .24, metalness: .4, normalMap: nm, normalScale: new THREE.Vector2(.07, .07) }), true); m(new THREE.CircleGeometry(R, 128).rotateX(-Math.PI / 2), tapa, HP); m(new THREE.CylinderGeometry(R, R, HP, 128, 1, true), borde, HP / 2, g);
+    // marcas radiales: dejan ver que la plataforma gira
+    for (let j = 0; j < 36; j++) { const l = j % 3 ? .16 : .42, o = m(new THREE.BoxGeometry(l, .004, .025), chapa, HP), a = j * Math.PI / 18; o.position.x = Math.cos(a) * (R - .16 - l / 2); o.position.z = -Math.sin(a) * (R - .16 - l / 2); o.rotation.y = a; }
+    m(new THREE.TorusGeometry(R, .02, 8, 160).rotateX(Math.PI / 2), led, HP - .03, g); m(new THREE.TorusGeometry(R + .05, .013, 6, 160).rotateX(Math.PI / 2), led, .012, g);
+    const an = v.L > 5 ? 2.9 : 2.5, s = new THREE.Shape(); s.moveTo(R - .35, 0); s.lineTo(R - .35, HP - .003); s.lineTo(R, HP - .003); s.lineTo(R + RAMPA, .004); s.lineTo(R + RAMPA, 0); s.closePath(); m(new THREE.ExtrudeGeometry(s, { depth: an, bevelEnabled: false }), borde, 0, g).position.z = -an / 2;
+    for (const z of [-1, 1]) { const o = m(new THREE.BoxGeometry(Math.hypot(RAMPA, HP), .01, .028), led, HP / 2 + .004, g); o.position.x = R + RAMPA / 2; o.position.z = z * (an / 2 - .05); o.rotation.z = -Math.atan2(HP, RAMPA); } for (let j = 1; j < 8; j++) m(new THREE.BoxGeometry(.03, .008, an - .3), chapa, HP * (1 - j / 8) + .003, g).position.x = R + RAMPA * j / 8;
+    v.g.position.y = HP; v.g.rotation.y = -.68; g.add(v.g);
+  });
+  $('vitPuntos').replaceChildren(...flota.map((v, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', v.nombre); b.onclick = () => irA(i); return b; })); document.querySelector('.vm').hidden = flota.length < 2; // con un solo vehículo, arrastrar gira la plataforma
 }
-// sombra de contacto: apoya el camión sobre la plataforma
-let apoyo = null; function crearApoyo() { const c = document.createElement('canvas'); c.width = 512; c.height = 192; const x = c.getContext('2d'); x.filter = 'blur(16px)'; x.fillStyle = '#000'; x.fillRect(46, 44, 420, 104); x.filter = 'blur(7px)'; for (const [X, W] of [[90, 46], [372, 46]]) for (const Y of [42, 124]) x.fillRect(X, Y, W, 28); apoyo = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 3.2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: .82, depthWrite: false })); apoyo.rotation.set(-Math.PI / 2, 0, Math.PI); apoyo.position.set(-2.55, .008, 0); apoyo.renderOrder = 1; raiz.add(apoyo); }
-const altura = x => x < RP ? HP : x > RP + RAMPA ? 0 : HP * (1 - (x - RP) / RAMPA);
+const vuelta = i => { const n = flota.length, d = i - vit.pos; return ((d + n / 2) % n + n) % n - n / 2; }, activo = () => flota[vit.i];
+function irA(i) { if (vit?.f !== 'quieta') return; const d = vuelta(i); vit.meta = Math.round(vit.pos + d); nombrar(((i % flota.length) + flota.length) % flota.length); }
+const mover1 = s => { if (vit?.f === 'quieta') { vit.meta = Math.round(vit.meta) + s; nombrar(((vit.meta % flota.length) + flota.length) % flota.length); } };
+function nombrar(i) { vit.i = i; const v = flota[i]; $('vitNom').textContent = v.nombre; $('vitSub').textContent = v.sub; [...$('vitPuntos').children].forEach((b, j) => b.setAttribute('aria-current', j === i)); }
+const altura = (x, R) => x < R ? HP : x > R + RAMPA ? 0 : HP * (1 - (x - R) / RAMPA);
 function ubicarVitrina(cab = 0) {
-  const { a, d } = vit, f = altura(d - CX), t = altura(d - CX - 4.6); raiz.position.set(CX - CX * Math.cos(a) + d, f, CX * Math.sin(a)); raiz.rotation.set(0, a, Math.asin((f - t) / 4.6) + cab); plataforma.userData.gira.rotation.y = a;
-  sol.position.set(3 + d, 11, -6); sol.target.position.set(-3 + d, 0, 0); rend.shadowMap.needsUpdate = true; sucio = true;
+  flota.forEach((v, i) => {
+    const o = vuelta(i), c = Math.max(0, 1 - Math.abs(o)); v.p.position.set(CX - 3.4 * (Math.sqrt(o * o + .16) - .4), 0, -o * PASO); v.p.visible = Math.abs(o) < 1.75; v.led.emissiveIntensity = .7 + 2.6 * c;
+    const a = v === activo() && vit.f !== 'quieta' ? vit.a : -.68 + (v === activo() ? vit.mano : 0) + (quieto ? 0 : Math.sin(vit.reloj * .45 + i * 1.7) * .09), d = v === activo() ? vit.d : 0, f = altura(d + v.xf, v.R), t = altura(d + v.xr, v.R); v.g.position.set(d, t + (f - t) * -v.xr / (v.xf - v.xr), 0); v.g.rotation.set(0, a, Math.asin((f - t) / (v.xf - v.xr)) + (v === activo() ? cab : 0)); v.gira.rotation.y = a;
+    U.uPl.value[i].set(v.p.position.x, v.p.position.z, v.R, v.p.visible ? .35 + .65 * c : 0);
+  });
+  sol.position.set(CX + 5.5 + vit.d, 11, -5); sol.target.position.set(CX + vit.d, 0, 0); rend.shadowMap.needsUpdate = true; sucio = true; camaraVitrina();
 }
-function camaraVitrina() { const t = Math.tan(cam.fov / 2 * Math.PI / 180), D = Math.max(10.8, 3.7 / (t * cam.aspect) + 2); vit.D = D; vit.cam = new THREE.Vector3(CX + D, 1.5 + D * .06, 0); orb.target.set(CX, 1.02, 0); cam.position.copy(vit.cam); cam.lookAt(orb.target); sucio = true; }
+function camaraVitrina() {
+  let R = 0, s = 0; flota.forEach((v, i) => { const c = Math.max(0, 1 - Math.abs(vuelta(i))); R += v.R * c; s += c; }); R /= s || 1; const t = Math.tan(cam.fov / 2 * Math.PI / 180), D = Math.max(R * 1.62 + 3.6, R * .82 / (t * cam.aspect) + 2); vit.D = D; esc.fog.density = (fx && nivel ? .03 : .034) * Math.min(1, 10.9 / D); const alto = cam.aspect < .8 ? .25 : .72;
+  cam.position.set(CX + D, 1.35 + D * .075, 0); orb.target.set(CX, alto, 0); cam.lookAt(orb.target); cam.updateMatrixWorld(); sucio = true;
+}
+function ambienteSalon(si) {
+  U.uVit.value = +si; U.uRim.value = si ? .55 : .07; rend.toneMappingExposure = si ? 1.22 : 1; if (noche && si) $('bNoche').click(); { const c = fx && nivel ? '#060c16' : '#0b1a30'; esc.background = si ? new THREE.Color(c) : fondo; esc.fog.color.set(si ? c : '#6d6f6c'); } esc.fog.density = si ? (fx && nivel ? .03 : .034) : 0; for (const r of rayas) r.visible = !si; pisoM.transparent = !si; pisoM.needsUpdate = true; if (fx) { fx.nie.uniforms.uD.value = si ? .022 : .004; fx.nie.uniforms.uHaz.value = si ? 1 : 0; fx.nie.uniforms.uCol.value.set(si ? '#7fb0ea' : '#c9cdd0'); fx.bri.strength = si ? .4 : .16; } luzAmbiente();
+}
 function entrarVitrina() {
-  if (!vit) $('bReset').click(); if (andar) salirAndar(); if (!plataforma) { crearPlataforma(); crearApoyo(); } panel(false); vuelo = null; orb.enabled = false; vit = { f: 'quieta', t: 0, a: -.68, d: 0 }; plataforma.visible = apoyo.visible = true; for (const r of rayas) r.visible = false;
-  document.body.classList.add('vitrina'); $('bElegir').disabled = false; $('pista').hidden = true; elegir(null); medir(); camaraVitrina(); ubicarVitrina(); luzAmbiente();
+  if (!vit) $('bReset').click(); if (andar) salirAndar(); if (!salon) crearSalon(); if (simple) { simple.p.add(simple.g); simple.apoyo.visible = true; } const i = simple ? flota.indexOf(simple) : vit?.i ?? ult; simple = null; panel(false); vuelo = null; orb.enabled = false; vit = { f: 'quieta', mano: 0, t: 0, reloj: 0, a: -.68, d: 0, pos: i, meta: i, i }; salon.visible = true; raiz.visible = false;
+  document.body.classList.remove('simple', 'saliendo'); document.body.classList.add('vitrina'); $('bElegir').disabled = false; $('pista').hidden = true; elegir(null); nombrar(i); medir(); ubicarVitrina(); ambienteSalon(true);
 }
-function elegirCamion() { if (vit?.f !== 'quieta') return; $('bElegir').disabled = true; document.body.classList.add('saliendo'); decirV('El camión gira y sale de la plataforma'); if (quieto) return cortina(abrirVisor); vit.f = 'giro'; vit.t = 0; vit.a0 = vit.a; }
-const decirV = t => $('vitDice').textContent = t;
+let ult = 0;
+function elegirCamion() { if (vit?.f !== 'quieta' || Math.abs(vit.pos - vit.meta) > .3) return; ult = vit.i; const v = activo(); vit.pos = vit.meta; $('bElegir').disabled = true; document.body.classList.add('saliendo'); decirV(`${v.nombre}: gira y sale de la plataforma`); if (quieto) return cortina(abrirVisor); for (const [k, f] of focos.entries()) { v.g.add(f, f.target); const s = k ? 1 : -1; f.position.set(v.foco[0], v.foco[1], s * v.foco[2]); f.target.position.set(v.foco[0] + 8, .1, s * v.foco[2] * 1.4); } vit.f = 'giro'; vit.t = 0; vit.a0 = v.g.rotation.y % (Math.PI * 2); if (vit.a0 > 0) vit.a0 -= Math.PI * 2; vit.a = vit.a0; }
+const decirV = t => $('vitDice').textContent = t, faros = si => { if (luces !== si) $('bLuces').click(); for (const v of flota) if (v.luz) v.luz.emissiveIntensity = si && v === flota[ult] ? 3.2 : 0; };
 function vitrinaPaso(dt) {
-  vit.t += dt; const t = vit.t;
-  if (vit.f === 'quieta') { if (quieto) return; vit.a = -.68 + Math.sin(t * .45) * .1; ubicarVitrina(); }
-  else if (vit.f === 'giro') { const k = Math.min(1, t / 3.6), s = k ** 3 * (k * (6 * k - 15) + 10); vit.a = vit.a0 + (Math.PI * 2 - vit.a0) * s; ubicarVitrina(); if (k === 1) { vit.a = 0; vit.f = 'motor'; vit.t = 0; if (!luces) $('bLuces').click(); } }
+  vit.t += dt; vit.reloj += dt; const t = vit.t, v = activo();
+  if (vit.f === 'quieta') { if (!arr) { const d = vit.meta - vit.pos; vit.pos += quieto || Math.abs(d) < .0005 ? d : d * (1 - Math.exp(-dt * 6.5)); } ubicarVitrina(); }
+  else if (vit.f === 'giro') { const k = Math.min(1, t / 3.6), s = k ** 3 * (k * (6 * k - 15) + 10); vit.a = vit.a0 + (Math.PI * 2 - vit.a0) * s; ubicarVitrina(); if (k === 1) { vit.a = 0; vit.f = 'motor'; vit.t = 0; faros(true); } }
   else if (vit.f === 'motor') { const k = Math.min(1, t / 1.1), g = Math.sin(k * Math.PI) ** 2; ubicarVitrina(g * .012 + Math.sin(t * 70) * .0009 * (1 - k * .5)); if (k === 1) { vit.f = 'sale'; vit.t = 0; } }
   else if (vit.f === 'sale' || vit.f === 'cierra') {
-    const v = Math.min(9, t * 3.4), ds = v * dt, fin = vit.D + CX - 1.3 - .9; vit.d = Math.min(fin, vit.d + ds); const g = ds / .383; for (const r of giros.ruedasD) r.rotation.z -= g; for (const r of giros.ruedasT) r.rotation.z -= g;
-    ubicarVitrina(.014 * Math.min(1, t * 3)); if (vit.f === 'sale' && vit.d > fin - v * .34) { vit.f = 'cierra'; cortina(abrirVisor); }
+    const q = Math.min(9, t * 3.4), ds = q * dt, fin = vit.D - v.frente - .9; vit.d = Math.min(fin, vit.d + ds); for (const r of v.ruedas) r.rotation.z -= ds / v.ra;
+    ubicarVitrina(.014 * Math.min(1, t * 3)); if (vit.f === 'sale' && vit.d > fin - q * .34) { vit.f = 'cierra'; cortina(abrirVisor); }
   }
 }
 function abrirVisor() {
-  vit = null; plataforma.visible = apoyo.visible = false; for (const r of rayas) r.visible = true; raiz.position.set(0, 0, 0); raiz.rotation.set(0, 0, 0); sol.position.set(3, 11, -6); sol.target.position.set(-3, 0, 0); if (luces) $('bLuces').click(); orb.enabled = true; document.body.classList.remove('vitrina', 'saliendo'); decirV(''); luzAmbiente(); medir();
-  const f = innerWidth < 820 ? 2.15 : 1; cam.position.set(4.6 * f + 1, 1.5, -.6); orb.target.set(-.5, 1.1, 0); ir('ext'); rend.shadowMap.needsUpdate = true;
+  const v = activo(); faros(false); vit = null; salon.visible = false; for (const f of focos) raiz.add(f, f.target); focos.forEach((f, k) => { const s = k ? 1 : -1; f.position.set(1.25, .9, s * .74); f.target.position.set(9, .1, s * 1.1); }); sol.position.set(3, 11, -6); sol.target.position.set(-3, 0, 0); orb.enabled = true; document.body.classList.remove('vitrina', 'saliendo'); decirV(''); ambienteSalon(false);
+  const f = innerWidth < 820 ? 2.15 : 1;
+  if (v.id === 'delivery') { raiz.visible = true; raiz.position.set(0, 0, 0); raiz.rotation.set(0, 0, 0); medir(); cam.position.set(4.6 * f + 1, 1.5, -.6); orb.target.set(-.5, 1.1, 0); ir('ext'); }
+  else { simple = v; esc.add(v.g); v.g.position.set(CX, 0, 0); v.g.rotation.set(0, 0, 0); document.body.classList.add('simple'); $('simNom').textContent = v.nombre; medir(); cam.position.set(CX + 5 * f, 1.4, -.5); orb.target.set(CX, .8, 0); volarA(new THREE.Vector3(CX + 4.1 * f, 1.9 * f ** .5, -4.6 * f), new THREE.Vector3(CX, .8, 0)); }
+  rend.shadowMap.needsUpdate = true;
 }
-function cortina(fn) { const c = $('cortina'); c.classList.add('si'); setTimeout(() => { fn(); setTimeout(() => c.classList.remove('si'), 90); }, quieto ? 0 : 340); }
+function cortina(fn) { const c = $('cortina'); c.classList.add('si'); setTimeout(() => { fn(); setTimeout(() => c.classList.remove('si'), 120); }, quieto ? 0 : 340); }
+// tocar: el del medio sale, los de al lado vienen al frente
+function vehiculoEn(x, y) { const r = rend.domElement.getBoundingClientRect(); pt.set((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1); rayo.setFromCamera(pt, cam); let m = null; flota.forEach((v, i) => { if (!v.p.visible) return; const h = rayo.intersectObject(v.toca, false)[0]; if (h && (!m || h.distance < m.d)) m = { i, d: h.distance }; }); return m; }
+function arrastreVitrina(cv) {
+  const paso = () => Math.max(230, innerWidth * .46);
+  cv.addEventListener('pointerdown', e => { if (vit?.f !== 'quieta' || arr) return; cv.setPointerCapture(e.pointerId); arr = { id: e.pointerId, x: e.clientX, p: vit.pos, g: vit.mano, v: 0, u: e.clientX, t: performance.now(), m: false }; });
+  cv.addEventListener('pointermove', e => { if (!vit) return; if (!arr) { if (e.pointerType === 'mouse') cv.style.cursor = vehiculoEn(e.clientX, e.clientY) ? 'pointer' : 'grab'; return; } if (e.pointerId !== arr.id) return; const dx = e.clientX - arr.x; if (Math.abs(dx) > 7) arr.m = true; if (!arr.m) return; cv.style.cursor = 'grabbing'; if (flota.length < 2) { vit.mano = arr.g + dx * .007; return; } const n = performance.now(), w = (e.clientX - arr.u) / Math.max(1, n - arr.t); arr.v += (w - arr.v) * .4; arr.u = e.clientX; arr.t = n; vit.pos = arr.p - dx / paso(); vit.meta = Math.round(vit.pos); const i = ((vit.meta % flota.length) + flota.length) % flota.length; if (i !== vit.i) nombrar(i); });
+  const fin = e => { if (!arr || e.pointerId !== arr.id) return; const a = arr; arr = null; cv.style.cursor = 'grab'; if (!vit) return; if (a.m && flota.length < 2) return; if (a.m) { const imp = performance.now() - a.t < 80 ? -a.v * 260 / paso() : 0; vit.meta = Math.round(vit.pos + Math.max(-1, Math.min(1, imp))); nombrar(((vit.meta % flota.length) + flota.length) % flota.length); return; } if (e.type !== 'pointerup') return; const h = vehiculoEn(e.clientX, e.clientY); if (h) h.i === vit.i ? elegirCamion() : irA(h.i); };
+  for (const k of ['pointerup', 'pointercancel']) cv.addEventListener(k, fin);
+  addEventListener('keydown', e => { if (vit && !e.repeat) { if (e.key === 'ArrowRight') mover1(1); if (e.key === 'ArrowLeft') mover1(-1); } }); $('vitAnt').onclick = () => mover1(-1); $('vitSig').onclick = () => mover1(1);
+}
 
 // ---------- luces del camión ----------
 const halos = [], focos = []; let guino = 0;
@@ -253,8 +282,24 @@ function cuadro(dt) {
   cargaPaso(dt); if (vit) vitrinaPaso(dt); if (manejar) manejarPaso(dt); if (andar) andarPaso(dt); else if (!vit) orb.update();
   if (luces) { const k = Math.floor(performance.now() / 380) % 2; if (k !== guino) { guino = k; brillo(); } }
   if (materialesSucios) pintar();
-  if (sucio) { if (marca.visible) ubicarMarca(); const n = andar ? .03 : Math.max(.008, Math.min(.12, cam.position.distanceTo(orb.target) * .04)); if (Math.abs(n - cam.near) > .002) { cam.near = n; cam.updateProjectionMatrix(); } sol.castShadow = V.corte < .02; rend.render(esc, cam); sucio = false; quieta = 0; fina = false; }
-  else if (comp && !fina && !luces && (quieta += dt) > .18) { ao.updateGtaoMaterial({ radius: Math.max(.015, Math.min(.4, cam.position.distanceTo(orb.target) * .055)), distanceExponent: 1.2, thickness: 1.5, scale: 1.25, samples: 16, screenSpaceRadius: false }); comp.render(); fina = true; }
+  if (sucio) { if (marca.visible) ubicarMarca(); const n = andar ? .03 : Math.max(.008, Math.min(.12, cam.position.distanceTo(orb.target) * .04)); if (Math.abs(n - cam.near) > .002) { cam.near = n; cam.updateProjectionMatrix(); } sol.castShadow = V.corte < .02; dibujar(dt); sucio = false; quieta = 0; fina = false; }
+  else if (fx && nivel < 2 && !fina && !luces && (quieta += dt) > .18) { final(true, true); fina = true; }
+}
+// nivel 2: todo. 1: los mismos efectos con menos resolución. 0: directo. Baja solo si el equipo no llega.
+function final(ao, re) {
+  const y = vit ? HP : 0, k = V.corte > .004 || cam.position.y < .05 ? 0 : vit ? .95 : .24; U.uRefK.value = k; if (k && re) { const s = rend.shadowMap.needsUpdate; pisoG.visible = false; ver(false); reflejar(rend, esc, cam, y, vit ? 640 : 448); pisoG.visible = true; ver(true); }
+  if (!fx) return rend.render(esc, cam); fx.ao.enabled = ao; if (ao) fx.ao.updateGtaoMaterial({ radius: Math.max(.015, Math.min(.4, cam.position.distanceTo(orb.target) * .055)), distanceExponent: 1.2, thickness: 1.5, scale: 1.25, samples: 16, screenSpaceRadius: false }); fx.nie.enabled = ao; if (ao) fx.preparar(); fx.comp.render();
+}
+const torn = []; function ver(si) { if (!torn.length) for (const p of parts) for (const m of p.meshes) if (m.isInstancedMesh) torn.push(m); if (raiz.visible) for (const m of torn) m.visible = si; for (const h of halos) if (!si) { h.userData.v = h.visible; h.visible = false; } else h.visible = h.userData.v; }
+let par = 0, espera = performance.now() + 9000;
+function dibujar(dt) {
+  U.uT.value += dt; par++; medirRitmo();
+  if (!fx) return final(false, vit && par % 2 === 0); if (nivel === 0) { U.uRefK.value = 0; return rend.render(esc, cam); } final(true, nivel === 2 || par % 2 === 0);
+}
+// promedia de a 60 cuadros seguidos y solo baja si dos tandas dan lento
+let tAnt = 0, suma = 0, malas = 0; function medirRitmo() {
+  const n = performance.now(), d = n - tAnt; tAnt = n; if (document.hidden || d > 220 || n < espera) { suma = muestras = 0; return; } suma += d; if (++muestras < 60) return; ritmo = suma / muestras; suma = muestras = 0; malas = ritmo > 34 ? malas + 1 : 0;
+  if (malas > 1 && nivel > 0) { nivel--; malas = 0; espera = n + 2500; rend.setPixelRatio(nivel ? Math.min(devicePixelRatio, 1) * .85 : Math.min(devicePixelRatio, 1)); medir(); if (vit) ambienteSalon(true); }
 }
 // materiales según transparencia, selección y aislamiento
 const fant = new Map(), luz = new Map();
@@ -263,8 +308,8 @@ function pintar() {
   for (const p of parts) {
     p.g.children[0].visible = !ocultos.has(p.sis) && !p.oculta && (!aislado || aislado.set.has(p));
     for (const me of p.meshes) { const m = me.userData.m; let r = m;
-      if (sel?.p === p && sel.n == null && !(aislado && aislado.set.size === 1)) { if (!luz.has(m)) { const c = m.clone(); c.emissive = new THREE.Color('#ff7a12'); c.emissiveMap = null; c.emissiveIntensity = .38; luz.set(m, c); } r = luz.get(m); }
-      else if (t > .01 && !aislado && (p.shell || ['Cabina', 'Interior de cabina'].includes(p.sis))) { let c = fant.get(m); if (!c) { c = m.clone(); c.transparent = true; c.depthWrite = false; c.side = THREE.FrontSide; fant.set(m, c); } c.opacity = Math.min(m.opacity, 1 - t * .9); r = c; }
+      if (sel?.p === p && sel.n == null && !(aislado && aislado.set.size === 1)) { if (!luz.has(m)) { const c = m.clone(); c.emissive = new THREE.Color('#ff7a12'); c.emissiveMap = null; c.emissiveIntensity = .38; luz.set(m, copiarFx(m, c)); } r = luz.get(m); }
+      else if (t > .01 && !aislado && (p.shell || ['Cabina', 'Interior de cabina'].includes(p.sis))) { let c = fant.get(m); if (!c) { c = m.clone(); c.transparent = true; c.depthWrite = false; c.side = THREE.FrontSide; fant.set(m, copiarFx(m, c)); } c.opacity = Math.min(m.opacity, 1 - t * .9); r = c; }
       me.material = r; me.castShadow = !r.transparent && !me.isInstancedMesh; me.renderOrder = r.transparent ? 2 : 0; }
   } sucio = true;
 }
@@ -284,8 +329,8 @@ function apuntar(x, y) {
 function toque(cv) {
   let x0, y0, t0, ult = 0; esc.add(marca);
   cv.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); }); agarrar(cv);
-  cv.addEventListener('pointerup', e => { if (vit) { if (apuntar(e.clientX, e.clientY)) elegirCamion(); return; } if (Math.hypot(e.clientX - x0, e.clientY - y0) > 6 || performance.now() - t0 > 600) return; const h = apuntar(e.clientX, e.clientY), a = performance.now(); if (h) { elegir(h.p, h.n); if (a - ult < 350 && !andar) acercar(h.p, h.n); } else elegir(null); ult = a; });
-  let pend = 0; cv.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons || pend) { if (e.buttons) $('pista').hidden = true; return; } pend = setTimeout(() => { pend = 0; const h = apuntar(e.clientX, e.clientY), b = $('pista'); if (vit) { b.hidden = true; cv.style.cursor = h && vit.f === 'quieta' ? 'pointer' : 'default'; return; } b.hidden = !h; cv.style.cursor = h ? 'pointer' : 'grab'; if (h) { b.textContent = h.n != null ? nombreT(h.p.tornillos[h.n]) : h.p.nombre; b.style.transform = `translate(${Math.min(e.clientX + 14, innerWidth - 230)}px,${e.clientY + 16}px)`; } }, 70); });
+  cv.addEventListener('pointerup', e => { if (vit || simple) return; if (Math.hypot(e.clientX - x0, e.clientY - y0) > 6 || performance.now() - t0 > 600) return; const h = apuntar(e.clientX, e.clientY), a = performance.now(); if (h) { elegir(h.p, h.n); if (a - ult < 350 && !andar) acercar(h.p, h.n); } else elegir(null); ult = a; });
+  let pend = 0; cv.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons || pend) { if (e.buttons) $('pista').hidden = true; return; } pend = setTimeout(() => { pend = 0; const b = $('pista'); if (vit || simple) { b.hidden = true; return; } const h = apuntar(e.clientX, e.clientY); b.hidden = !h; cv.style.cursor = h ? 'pointer' : 'grab'; if (h) { b.textContent = h.n != null ? nombreT(h.p.tornillos[h.n]) : h.p.nombre; b.style.transform = `translate(${Math.min(e.clientX + 14, innerWidth - 230)}px,${e.clientY + 16}px)`; } }, 70); });
   cv.addEventListener('pointerleave', () => $('pista').hidden = true);
 }
 const nombreT = t => t.k === 'remache' ? `Remache de ${t.D} mm` : `${FAM[t.k]} M${t.D}`;
@@ -325,8 +370,9 @@ function controles() {
   $('bTodo').onclick = () => { armarTodo(); aislado = null; elegir(null); ir('ext'); };
   $('bQuitar').onclick = () => { sel.p.oculta = true; if (aislado && aislado.set.size === 1) aislado = null; elegir(null); $('bVolver').hidden = false; }; $('bVolver').onclick = () => { parts.forEach(p => { p.oculta = false; p.off.set(0, 0, 0); colocar(p); }); if (cargado) { tramoCable.oculta = true; } $('bVolver').hidden = true; materialesSucios = true; };
   $('fTorn').onclick = () => { const n = sel.n == null ? 0 : (sel.n + 1) % sel.p.tornillos.length; elegir(sel.p, n); acercar(sel.p, n); }; $('fPieza').onclick = () => { elegir(sel.p); acercar(sel.p); };
+  $('bPlegar').onclick = () => { const m = $('pie').classList.toggle('min'); $('bPlegar').textContent = m ? 'Mostrar controles' : 'Ocultar'; $('bPlegar').setAttribute('aria-expanded', !m); medir(); };
   $('bReset').onclick = () => { armarTodo(); quitarAuto(); if (luces) $('bLuces').click(); if (noche) $('bNoche').click(); if (mano) $('bMano').click(); if (manejar) salirManejar(true); ['desp', 'trans', 'corte', 'cab', 'pue', 'dz', 'inc', 'dir', 'rpm'].forEach(k => pon(k, 0)); E.marcha = 'N'; $('rel').textContent = 'Punto muerto: las ruedas no reciben fuerza'; document.querySelectorAll('[data-m]').forEach(q => q.setAttribute('aria-pressed', q.dataset.m === 'N')); $('bVolver').click(); aislado = null; elegir(null); document.querySelectorAll('.apagado .ojo').forEach(b => b.click()); ir('ext'); };
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !vit) { if (manejar) salirManejar(); else if (andar) salirAndar(); else if (sel) elegir(null); else if (aislado) $('bTodo').click(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !vit && !simple) { if (manejar) salirManejar(); else if (andar) salirAndar(); else if (sel) elegir(null); else if (aislado) $('bTodo').click(); } });
 }
 
 // ---------- recorrido a pie ----------
@@ -342,4 +388,4 @@ function andarPaso(dt) {
   cam.rotation.set(giroX, giroY, 0, 'YXZ'); const f = (tec.KeyW || tec.ArrowUp || 0) - (tec.KeyS || tec.ArrowDown || 0), l = (tec.KeyD || tec.ArrowRight || 0) - (tec.KeyA || tec.ArrowLeft || 0), u = (tec.KeyE || 0) - (tec.KeyQ || 0); if (!f && !l && !u) return;
   const v = (tec.ShiftLeft ? 2.6 : 1.25) * dt, s = Math.sin(giroY), c = Math.cos(giroY); cam.position.x += (-s * f + c * l) * v; cam.position.z += (-c * f - s * l) * v; cam.position.y = Math.max(.12, Math.min(4, cam.position.y + u * v * .7)); cam.position.x = Math.max(-15, Math.min(9, cam.position.x)); cam.position.z = Math.max(-10, Math.min(10, cam.position.z)); sucio = true;
 }
-function medir() { const w = innerWidth, h = innerHeight; rend.setSize(w, h, false); if (comp) { comp.setPixelRatio(rend.getPixelRatio()); comp.setSize(w, h); } cam.aspect = w / h; if (vit) { cam.clearViewOffset(); cam.updateProjectionMatrix(); camaraVitrina(); return; } const ix = w > 820 && document.body.classList.contains('conPanel') ? 300 : 0, iy = andar || manejar ? 0 : w > 820 ? 175 : document.body.classList.contains('conFicha') ? h * .42 : 210; cam.setViewOffset(w, h, -ix / 2, iy / 2, w, h); sucio = true; }
+function medir() { const w = innerWidth, h = innerHeight; rend.setSize(w, h, false); if (fx) { fx.comp.setPixelRatio(rend.getPixelRatio()); fx.comp.setSize(w, h); } cam.aspect = w / h; if (vit || simple) { cam.clearViewOffset(); cam.updateProjectionMatrix(); if (vit) camaraVitrina(); sucio = true; return; } const ix = w > 820 && document.body.classList.contains('conPanel') ? 300 : 0, iy = andar || manejar ? 0 : w > 820 ? ($('pie').classList.contains('min') ? 40 : 105) : document.body.classList.contains('conFicha') ? h * .42 : $('pie').classList.contains('min') ? 60 : 150; cam.setViewOffset(w, h, -ix / 2, iy / 2, w, h); sucio = true; }
