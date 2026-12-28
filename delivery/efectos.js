@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-export const NP = 4; // plataformas
+export const NP = 6; // plataformas
 export const U = {
   uT: { value: 0 }, uRim: { value: .07 }, uRimC: { value: new THREE.Color('#9cc8ff') }, uVit: { value: 0 }, uRefK: { value: 0 }, tRef: { value: null }, uRefM: { value: new THREE.Matrix4() },
   uPl: { value: Array.from({ length: NP }, () => new THREE.Vector4(0, 0, 1, 0)) },

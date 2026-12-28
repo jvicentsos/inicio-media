@@ -5,8 +5,8 @@ import { raiz, parts, explotables, M, FAM, herramienta } from './base.js';
 import { chasis, giros } from './chasis.js';
 import { motor, caja, mover, MARCHAS, cardan, motorG, cajaG } from './motor.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { U, realzar, copiarFx, pisoFx, texturasPiso, reflejar, crearFinal } from './efectos.js';
-import { crearFlota } from './flota.js';
+import { U, realzar, copiarFx, pisoFx, texturasPiso, reflejar, crearFinal } from './efectos.js?v=5';
+import { crearFlota } from './flota.js?v=5';
 import { auto, crearAuto, ubicarAuto } from './auto.js';
 import { cabina, volcar, puertas, volante } from './cabina.js';
 import { plancha, moverPlancha, girarTambor, enPlancha, palancas, tramoCable } from './plancha.js';
@@ -70,14 +70,15 @@ function taller() {
 }
 
 // ---------- vitrina: varias plataformas que se mueven arrastrando ----------
-const CX = -2.6, HP = .2, RAMPA = 1.7, PASO = 8.6; let salon = null, flota = null, simple = null, arr = null;
+const CX = -2.6, HP = .2, RAMPA = 1.7, RONDA = 10.6; // RONDA: radio del círculo de plataformas
+let salon = null, flota = null, simple = null, arr = null;
 function crearSalon() {
   salon = new THREE.Group(); esc.add(salon); flota = crearFlota(); const [nm, ru] = texPiso;
   const borde = realzar(new THREE.MeshStandardMaterial({ color: '#11161b', roughness: .4, metalness: .7, side: THREE.DoubleSide })), chapa = realzar(new THREE.MeshStandardMaterial({ color: '#4a535b', roughness: .5, metalness: .7 }));
   flota.forEach((v, i) => {
     const R = v.R, g = v.p = new THREE.Group(), gira = v.gira = new THREE.Group(); salon.add(g); g.add(gira); const led = v.led = new THREE.MeshStandardMaterial({ color: '#0d3f8a', emissive: '#2f86ff', emissiveIntensity: 3 });
     const m = (geo, mat, y, pa = gira) => { const o = new THREE.Mesh(geo, mat); o.position.y = y; o.receiveShadow = true; pa.add(o); return o; };
-    const tapa = v.tapa ??= pisoFx(new THREE.MeshStandardMaterial({ color: '#12161b', roughness: .24, metalness: .4, normalMap: nm, normalScale: new THREE.Vector2(.07, .07) }), true); m(new THREE.CircleGeometry(R, 128).rotateX(-Math.PI / 2), tapa, HP); m(new THREE.CylinderGeometry(R, R, HP, 128, 1, true), borde, HP / 2, g);
+    const tapa = v.tapa ??= pisoFx(new THREE.MeshStandardMaterial({ color: '#12161b', roughness: .24, metalness: .4, normalMap: nm, normalScale: new THREE.Vector2(.025, .025) }), true); m(new THREE.CircleGeometry(R, 128).rotateX(-Math.PI / 2), tapa, HP); m(new THREE.CylinderGeometry(R, R, HP, 128, 1, true), borde, HP / 2, g);
     // marcas radiales: dejan ver que la plataforma gira
     for (let j = 0; j < 36; j++) { const l = j % 3 ? .16 : .42, o = m(new THREE.BoxGeometry(l, .004, .025), chapa, HP), a = j * Math.PI / 18; o.position.x = Math.cos(a) * (R - .16 - l / 2); o.position.z = -Math.sin(a) * (R - .16 - l / 2); o.rotation.y = a; }
     m(new THREE.TorusGeometry(R, .02, 8, 160).rotateX(Math.PI / 2), led, HP - .03, g); m(new THREE.TorusGeometry(R + .05, .013, 6, 160).rotateX(Math.PI / 2), led, .012, g);
@@ -90,34 +91,35 @@ function crearSalon() {
 const vuelta = i => { const n = flota.length, d = i - vit.pos; return ((d + n / 2) % n + n) % n - n / 2; }, activo = () => flota[vit.i];
 function irA(i) { if (vit?.f !== 'quieta') return; const d = vuelta(i); vit.meta = Math.round(vit.pos + d); nombrar(((i % flota.length) + flota.length) % flota.length); }
 const mover1 = s => { if (vit?.f === 'quieta') { vit.meta = Math.round(vit.meta) + s; nombrar(((vit.meta % flota.length) + flota.length) % flota.length); } };
-function nombrar(i) { vit.i = i; const v = flota[i]; $('vitNom').textContent = v.nombre; $('vitSub').textContent = v.sub; [...$('vitPuntos').children].forEach((b, j) => b.setAttribute('aria-current', j === i)); }
+function nombrar(i) { vit.i = i; const v = flota[i]; $('vitNom').textContent = v.nombre; $('vitSub').textContent = v.sub; $('bElegir').style.visibility = v.vacia ? 'hidden' : ''; [...$('vitPuntos').children].forEach((b, j) => b.setAttribute('aria-current', j === i)); }
 const altura = (x, R) => x < R ? HP : x > R + RAMPA ? 0 : HP * (1 - (x - R) / RAMPA);
 function ubicarVitrina(cab = 0) {
   flota.forEach((v, i) => {
-    const o = vuelta(i), c = Math.max(0, 1 - Math.abs(o)); v.p.position.set(CX - 3.4 * (Math.sqrt(o * o + .16) - .4), 0, -o * PASO); v.p.visible = Math.abs(o) < 1.75; v.led.emissiveIntensity = .7 + 2.6 * c;
+    const o = vuelta(i), c = Math.max(0, 1 - Math.abs(o)), an = o * Math.PI * 2 / flota.length; v.p.position.set(CX - RONDA * (1 - Math.cos(an)), 0, -RONDA * Math.sin(an)); v.led.emissiveIntensity = .7 + 2.6 * c;
     const a = v === activo() && vit.f !== 'quieta' ? vit.a : -.68 + (v === activo() ? vit.mano : 0) + (quieto ? 0 : Math.sin(vit.reloj * .45 + i * 1.7) * .09), d = v === activo() ? vit.d : 0, f = altura(d + v.xf, v.R), t = altura(d + v.xr, v.R); v.g.position.set(d, t + (f - t) * -v.xr / (v.xf - v.xr), 0); v.g.rotation.set(0, a, Math.asin((f - t) / (v.xf - v.xr)) + (v === activo() ? cab : 0)); v.gira.rotation.y = a;
-    U.uPl.value[i].set(v.p.position.x, v.p.position.z, v.R, v.p.visible ? .35 + .65 * c : 0);
+    U.uPl.value[i].set(v.p.position.x, v.p.position.z, v.R, .35 + .65 * c);
   });
   sol.position.set(CX + 5.5 + vit.d, 11, -5); sol.target.position.set(CX + vit.d, 0, 0); rend.shadowMap.needsUpdate = true; sucio = true; camaraVitrina();
 }
 function camaraVitrina() {
-  let R = 0, s = 0; flota.forEach((v, i) => { const c = Math.max(0, 1 - Math.abs(vuelta(i))); R += v.R * c; s += c; }); R /= s || 1; const t = Math.tan(cam.fov / 2 * Math.PI / 180), D = Math.max(R * 1.62 + 3.6, R * .82 / (t * cam.aspect) + 2); vit.D = D; esc.fog.density = (fx && nivel ? .03 : .034) * Math.min(1, 10.9 / D); const alto = cam.aspect < .8 ? .25 : .72;
-  cam.position.set(CX + D, 1.35 + D * .075, 0); orb.target.set(CX, alto, 0); cam.lookAt(orb.target); cam.updateMatrixWorld(); sucio = true;
+  let R = 0, s = 0; flota.forEach((v, i) => { const c = Math.max(0, 1 - Math.abs(vuelta(i))); R += v.R * c; s += c; }); R /= s || 1; const t = Math.tan(cam.fov / 2 * Math.PI / 180), D = Math.max(R * 1.62 + 3.6, R * .82 / (t * cam.aspect) + 2); vit.D = D; const G = Math.min(25, Math.max(D * 1.15, (RONDA * .87 + 1.6) / (t * cam.aspect) - RONDA / 2)), k = vit.k, mz = (a, b) => a + (b - a) * k, X = mz(G, D); esc.fog.density = (fx && nivel ? .03 : .034) * Math.min(1, 10.9 / X); const alto = cam.aspect < .8 ? .25 : .72;
+  cam.position.set(CX + X, mz(1.2 + G * .34, 1.35 + D * .075), 0); orb.target.set(CX - 2.5 * (1 - k), mz(-.3, alto), 0); // k: 0 se ve toda la ronda, 1 el móvil elegido
+  cam.lookAt(orb.target); cam.updateMatrixWorld(); sucio = true;
 }
 function ambienteSalon(si) {
   U.uVit.value = +si; U.uRim.value = si ? .55 : .07; rend.toneMappingExposure = si ? 1.22 : 1; if (noche && si) $('bNoche').click(); { const c = fx && nivel ? '#060c16' : '#0b1a30'; esc.background = si ? new THREE.Color(c) : fondo; esc.fog.color.set(si ? c : '#6d6f6c'); } esc.fog.density = si ? (fx && nivel ? .03 : .034) : 0; for (const r of rayas) r.visible = !si; pisoM.transparent = !si; pisoM.needsUpdate = true; if (fx) { fx.nie.uniforms.uD.value = si ? .022 : .004; fx.nie.uniforms.uHaz.value = si ? 1 : 0; fx.nie.uniforms.uCol.value.set(si ? '#7fb0ea' : '#c9cdd0'); fx.bri.strength = si ? .4 : .16; } luzAmbiente();
 }
 function entrarVitrina() {
-  if (!vit) $('bReset').click(); if (andar) salirAndar(); if (!salon) crearSalon(); if (simple) { simple.p.add(simple.g); simple.apoyo.visible = true; } const i = simple ? flota.indexOf(simple) : vit?.i ?? ult; simple = null; panel(false); vuelo = null; orb.enabled = false; vit = { f: 'quieta', mano: 0, t: 0, reloj: 0, a: -.68, d: 0, pos: i, meta: i, i }; salon.visible = true; raiz.visible = false;
+  if (!vit) $('bReset').click(); if (andar) salirAndar(); if (!salon) crearSalon(); if (simple) { simple.p.add(simple.g); simple.apoyo.visible = true; } const i = simple ? flota.indexOf(simple) : vit?.i ?? ult; simple = null; panel(false); vuelo = null; orb.enabled = false; vit = { f: 'quieta', k: 0, mano: 0, t: 0, reloj: 0, a: -.68, d: 0, pos: i, meta: i, i }; salon.visible = true; raiz.visible = false;
   document.body.classList.remove('simple', 'saliendo'); document.body.classList.add('vitrina'); $('bElegir').disabled = false; $('pista').hidden = true; elegir(null); nombrar(i); medir(); ubicarVitrina(); ambienteSalon(true);
 }
 let ult = 0;
-function elegirCamion() { if (vit?.f !== 'quieta' || Math.abs(vit.pos - vit.meta) > .3) return; ult = vit.i; const v = activo(); vit.pos = vit.meta; $('bElegir').disabled = true; document.body.classList.add('saliendo'); decirV(`${v.nombre}: gira y sale de la plataforma`); if (quieto) return cortina(abrirVisor); for (const [k, f] of focos.entries()) { v.g.add(f, f.target); const s = k ? 1 : -1; f.position.set(v.foco[0], v.foco[1], s * v.foco[2]); f.target.position.set(v.foco[0] + 8, .1, s * v.foco[2] * 1.4); } vit.f = 'giro'; vit.t = 0; vit.a0 = v.g.rotation.y % (Math.PI * 2); if (vit.a0 > 0) vit.a0 -= Math.PI * 2; vit.a = vit.a0; }
+function elegirCamion() { if (vit?.f !== 'quieta' || Math.abs(vit.pos - vit.meta) > .3 || activo().vacia) return; ult = vit.i; const v = activo(); vit.pos = vit.meta; $('bElegir').disabled = true; document.body.classList.add('saliendo'); decirV(`${v.nombre}: gira y sale de la plataforma`); if (quieto) return cortina(abrirVisor); for (const [k, f] of focos.entries()) { v.g.add(f, f.target); const s = k ? 1 : -1; f.position.set(v.foco[0], v.foco[1], s * v.foco[2]); f.target.position.set(v.foco[0] + 8, .1, s * v.foco[2] * 1.4); } vit.f = 'giro'; vit.t = 0; vit.a0 = v.g.rotation.y % (Math.PI * 2); if (vit.a0 > 0) vit.a0 -= Math.PI * 2; vit.a = vit.a0; }
 const decirV = t => $('vitDice').textContent = t, faros = si => { if (luces !== si) $('bLuces').click(); for (const v of flota) if (v.luz) v.luz.emissiveIntensity = si && v === flota[ult] ? 3.2 : 0; };
 function vitrinaPaso(dt) {
   vit.t += dt; vit.reloj += dt; const t = vit.t, v = activo();
   if (vit.f === 'quieta') { if (!arr) { const d = vit.meta - vit.pos; vit.pos += quieto || Math.abs(d) < .0005 ? d : d * (1 - Math.exp(-dt * 6.5)); } ubicarVitrina(); }
-  else if (vit.f === 'giro') { const k = Math.min(1, t / 3.6), s = k ** 3 * (k * (6 * k - 15) + 10); vit.a = vit.a0 + (Math.PI * 2 - vit.a0) * s; ubicarVitrina(); if (k === 1) { vit.a = 0; vit.f = 'motor'; vit.t = 0; faros(true); } }
+  else if (vit.f === 'giro') { const k = Math.min(1, t / 3.6), s = k ** 3 * (k * (6 * k - 15) + 10); vit.a = vit.a0 + (Math.PI * 2 - vit.a0) * s; { const c = Math.min(1, t / 2.8); vit.k = c * c * (3 - 2 * c); } ubicarVitrina(); if (k === 1) { vit.a = 0; vit.f = 'motor'; vit.t = 0; faros(true); } }
   else if (vit.f === 'motor') { const k = Math.min(1, t / 1.1), g = Math.sin(k * Math.PI) ** 2; ubicarVitrina(g * .012 + Math.sin(t * 70) * .0009 * (1 - k * .5)); if (k === 1) { vit.f = 'sale'; vit.t = 0; } }
   else if (vit.f === 'sale' || vit.f === 'cierra') {
     const q = Math.min(9, t * 3.4), ds = q * dt, fin = vit.D - v.frente - .9; vit.d = Math.min(fin, vit.d + ds); for (const r of v.ruedas) r.rotation.z -= ds / v.ra;
@@ -138,9 +140,11 @@ function vehiculoEn(x, y) { const r = rend.domElement.getBoundingClientRect(); p
 function arrastreVitrina(cv) {
   const paso = () => Math.max(230, innerWidth * .46);
   cv.addEventListener('pointerdown', e => { if (vit?.f !== 'quieta' || arr) return; cv.setPointerCapture(e.pointerId); arr = { id: e.pointerId, x: e.clientX, p: vit.pos, g: vit.mano, v: 0, u: e.clientX, t: performance.now(), m: false }; });
-  cv.addEventListener('pointermove', e => { if (!vit) return; if (!arr) { if (e.pointerType === 'mouse') cv.style.cursor = vehiculoEn(e.clientX, e.clientY) ? 'pointer' : 'grab'; return; } if (e.pointerId !== arr.id) return; const dx = e.clientX - arr.x; if (Math.abs(dx) > 7) arr.m = true; if (!arr.m) return; cv.style.cursor = 'grabbing'; if (flota.length < 2) { vit.mano = arr.g + dx * .007; return; } const n = performance.now(), w = (e.clientX - arr.u) / Math.max(1, n - arr.t); arr.v += (w - arr.v) * .4; arr.u = e.clientX; arr.t = n; vit.pos = arr.p - dx / paso(); vit.meta = Math.round(vit.pos); const i = ((vit.meta % flota.length) + flota.length) % flota.length; if (i !== vit.i) nombrar(i); });
+  cv.addEventListener('pointermove', e => { if (!vit) return; if (!arr) { if (e.pointerType === 'mouse') { const h = vehiculoEn(e.clientX, e.clientY); cv.style.cursor = h && !(h.i === vit.i && activo().vacia) ? 'pointer' : 'grab'; } return; } if (e.pointerId !== arr.id) return; const dx = e.clientX - arr.x; if (Math.abs(dx) > 7) arr.m = true; if (!arr.m) return; cv.style.cursor = 'grabbing'; if (flota.length < 2) { vit.mano = arr.g + dx * .007; return; } const n = performance.now(), w = (e.clientX - arr.u) / Math.max(1, n - arr.t); arr.v += (w - arr.v) * .4; arr.u = e.clientX; arr.t = n; vit.pos = arr.p - dx / paso(); vit.meta = Math.round(vit.pos); const i = ((vit.meta % flota.length) + flota.length) % flota.length; if (i !== vit.i) nombrar(i); });
   const fin = e => { if (!arr || e.pointerId !== arr.id) return; const a = arr; arr = null; cv.style.cursor = 'grab'; if (!vit) return; if (a.m && flota.length < 2) return; if (a.m) { const imp = performance.now() - a.t < 80 ? -a.v * 260 / paso() : 0; vit.meta = Math.round(vit.pos + Math.max(-1, Math.min(1, imp))); nombrar(((vit.meta % flota.length) + flota.length) % flota.length); return; } if (e.type !== 'pointerup') return; const h = vehiculoEn(e.clientX, e.clientY); if (h) h.i === vit.i ? elegirCamion() : irA(h.i); };
   for (const k of ['pointerup', 'pointercancel']) cv.addEventListener(k, fin);
+  // Ctrl + scroll pasa de a un móvil y evita que el navegador agrande la página
+  let suma = 0, ultima = 0, freno = 0; addEventListener('wheel', e => { if (!vit || !e.ctrlKey) return; e.preventDefault(); const n = performance.now(); if (n - ultima > 220) suma = 0; ultima = n; if (n < freno || arr) return; suma += e.deltaY * (e.deltaMode ? 33 : 1); if (Math.abs(suma) >= 50) { mover1(Math.sign(suma)); suma = 0; freno = n + 200; } }, { passive: false });
   addEventListener('keydown', e => { if (vit && !e.repeat) { if (e.key === 'ArrowRight') mover1(1); if (e.key === 'ArrowLeft') mover1(-1); } }); $('vitAnt').onclick = () => mover1(-1); $('vitSig').onclick = () => mover1(1);
 }
 
