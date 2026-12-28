@@ -6,7 +6,7 @@ import { chasis, giros } from './chasis.js';
 import { motor, caja, mover, MARCHAS, cardan, motorG, cajaG } from './motor.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { U, realzar, copiarFx, pisoFx, texturasPiso, reflejar, crearFinal } from './efectos.js?v=5';
-import { crearFlota } from './flota.js?v=5';
+import { crearFlota } from './flota.js?v=6';
 import { auto, crearAuto, ubicarAuto } from './auto.js';
 import { cabina, volcar, puertas, volante } from './cabina.js';
 import { plancha, moverPlancha, girarTambor, enPlancha, palancas, tramoCable } from './plancha.js';
@@ -43,7 +43,7 @@ async function iniciar() {
   const nt = parts.reduce((a, p) => a + p.tornillos.length, 0); $('nPiezas').textContent = parts.length.toLocaleString('es-AR'); $('nTorn').textContent = nt.toLocaleString('es-AR');
   lista(); controles(); toque(cv); arrastreVitrina(cv); caminar(cv); medir(); addEventListener('resize', medir); ir('ext', true); if (conVitrina) { panel(false); $('bVitrina').hidden = false; document.body.classList.add('conVolver'); $('bVitrina').onclick = volver; $('bElegir').onclick = elegirCamion; $('cargaTxt').textContent = 'Acomodando los vehículos en las plataformas'; await new Promise(r => setTimeout(r, 30)); entrarVitrina(); }
   await paso('Listo'); $('carga').classList.add('fuera'); setTimeout(() => $('carga').remove(), 500);
-  window.__camion = { cam, orb, E, V, parts, rend, ir, elegir, esc, raiz, auto, get vit() { return vit; }, get fx() { return fx; }, get nivel() { return nivel; }, get ritmo() { return ritmo; }, get flota() { return flota; }, U, irA, cuadro, encuadrarV: ubicarVitrina }; let t0 = performance.now(); rend.setAnimationLoop(t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (vit) { resto += dt; if (resto < 1 / 64) return; cuadro(resto); resto = 0; } else cuadro(dt); });
+  window.__camion = { cam, orb, E, V, parts, rend, ir, elegir, esc, raiz, auto, get vit() { return vit; }, get fx() { return fx; }, get nivel() { return nivel; }, get ritmo() { return ritmo; }, get flota() { return flota; }, U, irA, cuadro, encuadrarV: ubicarVitrina }; let t0 = performance.now(); rend.setAnimationLoop(t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (vit?.f === 'fuera') return; if (vit) { resto += dt; if (resto < 1 / 64) return; cuadro(resto); resto = 0; } else cuadro(dt); });
 }
 // fotografía real de un galpón (Poly Haven, dominio público) como luz, reflejos y fondo
 async function ambiente() {
@@ -126,7 +126,16 @@ function vitrinaPaso(dt) {
     ubicarVitrina(.014 * Math.min(1, t * 3)); if (vit.f === 'sale' && vit.d > fin - q * .34) { vit.f = 'cierra'; cortina(abrirVisor); }
   }
 }
+// móviles con visor propio (v.visor): se abre encima y las plataformas quedan en pausa
+let marco = null;
+function abrirMarco(v) {
+  faros(false); vit.f = 'fuera';
+  if (marco?.dataset.id !== v.id) { marco?.remove(); marco = document.createElement('iframe'); marco.dataset.id = v.id; marco.title = v.nombre + ' en 3D'; marco.className = 'marco'; marco.src = v.visor; const m = marco; m.onload = () => m.contentWindow.focus(); document.body.append(m); }
+  marco.hidden = false; marco.contentWindow.focus(); decirV('');
+}
+addEventListener('message', e => { if (e.origin === location.origin && marco && e.source === marco.contentWindow && e.data === 'volver-vitrina' && vit?.f === 'fuera') cortina(() => { marco.hidden = true; focus(); entrarVitrina(); }); });
 function abrirVisor() {
+  if (activo().visor) return abrirMarco(activo());
   const v = activo(); faros(false); vit = null; salon.visible = false; for (const f of focos) raiz.add(f, f.target); focos.forEach((f, k) => { const s = k ? 1 : -1; f.position.set(1.25, .9, s * .74); f.target.position.set(9, .1, s * 1.1); }); sol.position.set(3, 11, -6); sol.target.position.set(-3, 0, 0); orb.enabled = true; document.body.classList.remove('vitrina', 'saliendo'); decirV(''); ambienteSalon(false);
   const f = innerWidth < 820 ? 2.15 : 1;
   if (v.id === 'delivery') { raiz.visible = true; raiz.position.set(0, 0, 0); raiz.rotation.set(0, 0, 0); medir(); cam.position.set(4.6 * f + 1, 1.5, -.6); orb.target.set(-.5, 1.1, 0); ir('ext'); }
