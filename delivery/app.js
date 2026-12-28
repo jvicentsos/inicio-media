@@ -41,7 +41,7 @@ async function iniciar() {
   await paso('Colocando tornillos'); parts.forEach((p, i) => { p.id = i; }); for (const p of parts) p.cerrar(); esc.add(raiz);
   mover(0, 0, 'N'); moverPlancha(0, 0); armarLuces(); calidad(chico);
   const nt = parts.reduce((a, p) => a + p.tornillos.length, 0); $('nPiezas').textContent = parts.length.toLocaleString('es-AR'); $('nTorn').textContent = nt.toLocaleString('es-AR');
-  lista(); controles(); toque(cv); arrastreVitrina(cv); caminar(cv); medir(); addEventListener('resize', medir); ir('ext', true); if (conVitrina) { panel(false); $('bVitrina').hidden = false; $('bVitrina').onclick = () => cortina(entrarVitrina); $('bElegir').onclick = elegirCamion; $('cargaTxt').textContent = 'Acomodando los vehículos en las plataformas'; await new Promise(r => setTimeout(r, 30)); entrarVitrina(); }
+  lista(); controles(); toque(cv); arrastreVitrina(cv); caminar(cv); medir(); addEventListener('resize', medir); ir('ext', true); if (conVitrina) { panel(false); $('bVitrina').hidden = false; document.body.classList.add('conVolver'); $('bVitrina').onclick = volver; $('bElegir').onclick = elegirCamion; $('cargaTxt').textContent = 'Acomodando los vehículos en las plataformas'; await new Promise(r => setTimeout(r, 30)); entrarVitrina(); }
   await paso('Listo'); $('carga').classList.add('fuera'); setTimeout(() => $('carga').remove(), 500);
   window.__camion = { cam, orb, E, V, parts, rend, ir, elegir, esc, raiz, auto, get vit() { return vit; }, get fx() { return fx; }, get nivel() { return nivel; }, get ritmo() { return ritmo; }, get flota() { return flota; }, U, irA, cuadro, encuadrarV: ubicarVitrina }; let t0 = performance.now(); rend.setAnimationLoop(t => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; if (vit) { resto += dt; if (resto < 1 / 64) return; cuadro(resto); resto = 0; } else cuadro(dt); });
 }
@@ -131,6 +131,7 @@ function abrirVisor() {
   else { simple = v; esc.add(v.g); v.g.position.set(CX, 0, 0); v.g.rotation.set(0, 0, 0); document.body.classList.add('simple'); $('simNom').textContent = v.nombre; medir(); cam.position.set(CX + 5 * f, 1.4, -.5); orb.target.set(CX, .8, 0); volarA(new THREE.Vector3(CX + 4.1 * f, 1.9 * f ** .5, -4.6 * f), new THREE.Vector3(CX, .8, 0)); }
   rend.shadowMap.needsUpdate = true;
 }
+function volver() { if (conVitrina && !vit && !$('cortina').classList.contains('si')) cortina(entrarVitrina); }
 function cortina(fn) { const c = $('cortina'); c.classList.add('si'); setTimeout(() => { fn(); setTimeout(() => c.classList.remove('si'), 120); }, quieto ? 0 : 340); }
 // tocar: el del medio sale, los de al lado vienen al frente
 function vehiculoEn(x, y) { const r = rend.domElement.getBoundingClientRect(); pt.set((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1); rayo.setFromCamera(pt, cam); let m = null; flota.forEach((v, i) => { if (!v.p.visible) return; const h = rayo.intersectObject(v.toca, false)[0]; if (h && (!m || h.distance < m.d)) m = { i, d: h.distance }; }); return m; }
@@ -372,7 +373,7 @@ function controles() {
   $('fTorn').onclick = () => { const n = sel.n == null ? 0 : (sel.n + 1) % sel.p.tornillos.length; elegir(sel.p, n); acercar(sel.p, n); }; $('fPieza').onclick = () => { elegir(sel.p); acercar(sel.p); };
   $('bPlegar').onclick = () => { const m = $('pie').classList.toggle('min'); $('bPlegar').textContent = m ? 'Mostrar controles' : 'Ocultar'; $('bPlegar').setAttribute('aria-expanded', !m); medir(); };
   $('bReset').onclick = () => { armarTodo(); quitarAuto(); if (luces) $('bLuces').click(); if (noche) $('bNoche').click(); if (mano) $('bMano').click(); if (manejar) salirManejar(true); ['desp', 'trans', 'corte', 'cab', 'pue', 'dz', 'inc', 'dir', 'rpm'].forEach(k => pon(k, 0)); E.marcha = 'N'; $('rel').textContent = 'Punto muerto: las ruedas no reciben fuerza'; document.querySelectorAll('[data-m]').forEach(q => q.setAttribute('aria-pressed', q.dataset.m === 'N')); $('bVolver').click(); aislado = null; elegir(null); document.querySelectorAll('.apagado .ojo').forEach(b => b.click()); ir('ext'); };
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !vit && !simple) { if (manejar) salirManejar(); else if (andar) salirAndar(); else if (sel) elegir(null); else if (aislado) $('bTodo').click(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !vit) { if (simple) volver(); else if (manejar) salirManejar(); else if (andar) salirAndar(); else if (sel) elegir(null); else if (aislado) $('bTodo').click(); else volver(); } });
 }
 
 // ---------- recorrido a pie ----------
